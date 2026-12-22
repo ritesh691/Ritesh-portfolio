@@ -15,7 +15,13 @@ All three projects appear together, with direct links to the code and setup inst
 
 Each skill has an icon beside its name. On first view the icons drop into an envelope sealed with the RP monogram. Use **Replay animation** or pick a skills category to see the matching icons fall again. Reduced motion keeps the envelope closed and disables replay and cursor effects. The theme switch remembers your preference on this device. The introduction, gallery and section transitions, pointer ring and subtle portrait motion respect your reduced-motion setting.
 
+## AI Summit 2026 Expo
+
+The visitor gallery follows Hackathon Experience. Eleven photos from `assets/` move in one continuous row, starting with the flags portrait. Use the playback buttons to pause, resume or step through the photos. Reduced motion starts the gallery paused. Only the flags, venue and conference stage photos have legible timestamps. Select a photo for the full image and caption, use the arrow keys to browse, and press Escape to close.
+
 ## Hackathons & Certifications
+
+Hackathon Experience pairs two photos from a hackathon I participated in. Select either photo for a full-size view, then use the navigation buttons or arrow keys to switch between them. This album is separate from the certificates and the AI Summit visitor gallery.
 
 Both certificates document participation. [Vihaan X](assets/vihaan-x.jpeg) covers the Software Track at IEEE DTU with Team ATRANGI BOYS. [Hackwarts](assets/hackwarts.jpeg) was a hybrid hackathon organized by the Department of Computer Science and Engineering at RKGIT with the GFG Campus Body RKGIT on 7 April 2026.
 
@@ -29,15 +35,11 @@ All months appear in one continuous timeline. Swipe or scroll sideways to see ea
 
 ## About, experience and contact
 
-The contact form uses one email service at a time. With `data-formspree-id=""` in index.html it uses FormSubmit. To switch to a verified Formspree destination, set this attribute to the public form ID from the end of the Formspree integration URL. The Formspree account controls the destination when enabled. Never put a password or private token in the HTML. Reload after changing the ID. Messages saved locally are never resubmitted automatically.
-
 In About, the SkillBridge illustration and the TwitterC and Appointment Scheduler screenshots fan out once on entry. Hover or focus a project to bring it forward. Select its title or preview to open the original notes. Reduced motion keeps the arrangement still. The Career goals section describes the kinds of roles I am seeking.
 
-**Send message** submits the visitor’s name, email address and message directly to [FormSubmit](https://formsubmit.co/ajax-documentation). The destination is the address shown in Contact. No email app is needed. The owner must confirm FormSubmit’s activation email for the form. Check spam and test again after activation and when changing the destination or site address. An accepted submission does not confirm inbox delivery.
+**Email Ritesh** and the displayed email address both use `mailto:`. Visitors compose and send their own messages in their email app. The copy button lets them paste the address into webmail instead. The local editor updates both email links together.
 
-Run `python preview.py` with Python 3.10 or later, then open [Contact](http://127.0.0.1:8765/#contact). The preview forwards the message through the server. If the service times out, rejects it or needs activation, the preview saves a text copy with the email status in the private sibling folder `Ritesh-Portfolio-Inbox`. Keep that folder out of the site and delete private messages when no longer needed. A saved copy is not a delivery receipt. There are no automatic resends.
-
-For a test that never sends email, open [local inbox test mode](http://127.0.0.1:8765/?inbox=local#contact). Stop the preview with Ctrl+C. Direct file and static website versions submit to FormSubmit from the browser and keep unsuccessful entries in the fields. They have no access to the local backup folder.
+To preview the site, run `python preview.py` with Python 3.10 or later and open [Contact](http://127.0.0.1:8765/#contact). Stop the preview with Ctrl+C. The server only serves portfolio files. Previously saved messages in the separate `Ritesh-Portfolio-Inbox` folder remain private and outside the site.
 
 ## Run and edit
 

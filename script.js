@@ -20,12 +20,6 @@ copyButton.addEventListener("click", async () => {
   resetFeedback = setTimeout(() => { feedback.textContent = ""; }, 4000);
 });
 
-// The form stays on this page. The local test inbox is opt-in on preview.py.
-const contactForm = document.querySelector("#message-form");
-const contactStatus = contactForm.querySelector("#contact-status");
-const submitMessage = contactForm.querySelector("button[type=submit]");
-const buttonLabel = submitMessage.querySelector("span");
-const initialForm = contactForm.cloneNode(true);
 const cameo = document.querySelector(".cameo");
 const initialCameo = cameo.cloneNode(true);
 const portraitSwitch = cameo.querySelector(".portrait-switch");
@@ -36,119 +30,6 @@ portraitSwitch.addEventListener("click", () => {
   photo.hidden = !sketch.hidden;
   portraitSwitch.querySelector("span").textContent = sketch.hidden ? "Show sketch" : "Show photo";
   glide(sketch.hidden ? photo : sketch, [{opacity:.72}, {opacity:1}], 250);
-});
-const formspreeId = contactForm.dataset.formspreeId?.trim();
-const mailService = formspreeId ? "Formspree" : "FormSubmit";
-const localPreview = location.hostname === "127.0.0.1" && contactForm.dataset.localInbox === "true";
-const testInbox = localPreview && new URLSearchParams(location.search).get("inbox") === "local";
-let formHint = contactStatus.textContent.replace("FormSubmit", mailService);
-if (localPreview) formHint = mailService + " forwards your message. If email isn’t confirmed, a copy stays on this computer.";
-if (testInbox) formHint = "Test mode. Messages go only to the local inbox on this computer.";
-const sender = contactForm.elements.namedItem("sender");
-const reply = contactForm.elements.namedItem("reply");
-const message = contactForm.elements.namedItem("message");
-const fields = [sender, reply, message];
-
-function contactFeedback(text, state = "ready") {
-  contactStatus.textContent = text;
-  contactStatus.dataset.state = state;
-}
-contactFeedback(formHint);
-contactForm.hidden = false;
-contactForm.addEventListener("input", event => {
-  event.target.setCustomValidity("");
-  contactFeedback(formHint);
-});
-
-contactForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  if (submitMessage.disabled) return;
-  for (const field of fields) {
-    field.setCustomValidity(field.value.trim() ? "" : "Please complete this field.");
-  }
-  if (!contactForm.reportValidity()) return;
-  const data = {name: sender.value.trim(), email: reply.value.trim(), message: message.value.trim()};
-  let endpoint = testInbox ? "/contact" : "/contact/send";
-  if (formspreeId && !/^[a-z0-9_-]+$/i.test(formspreeId)) {
-    contactFeedback("The form needs a valid Formspree ID. Your message is still here.", "error");
-    return;
-  }
-  if (!localPreview && formspreeId) {
-    endpoint = "https://formspree.io/f/" + formspreeId;
-  } else if (!localPreview) {
-    const recipient = email.textContent.trim();
-    endpoint = "https://formsubmit.co/ajax/" + encodeURIComponent(recipient).replace("%40", "@");
-    data._subject = "Ritesh Prasad portfolio contact form";
-    // Supply a stable source URL even for local files, without sending a disk path.
-    data._url = location.protocol === "file:" ? "http://127.0.0.1:8765/" :
-      location.origin + location.pathname.replace(/index\.html$/, "");
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), localPreview ? 70000 : 45000);
-  const waiting = setTimeout(() => {
-    contactFeedback("Still waiting for " + mailService + ". Please keep this page open.", "pending");
-  }, 8000);
-  submitMessage.disabled = true;
-  buttonLabel.textContent = "Sending…";
-  fields.forEach(field => field.readOnly = true);
-  contactFeedback("Sending your message…", "pending");
-  try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      // Simple form encoding on a static host avoids a separate cross-origin preflight.
-      headers: localPreview ? {"Content-Type":"application/json", Accept:"application/json"} : {Accept:"application/json"},
-      body: localPreview ? JSON.stringify(data) : new URLSearchParams(data),
-      credentials: "omit", redirect: "error", referrerPolicy: "origin",
-      signal: controller.signal
-    });
-    const result = await response.json().catch(() => null);
-    if (localPreview && response.status === 201 && result?.saved === true) {
-      contactForm.reset();
-      if (testInbox) {
-        contactFeedback("Saved to the local test inbox. No email was sent.", "sent");
-        return;
-      }
-      const reason = ({
-        activation: "The owner needs to activate FormSubmit.",
-        timeout: "FormSubmit timed out after the request. Check your inbox before sending again.",
-        interrupted: "The connection closed before FormSubmit confirmed delivery.",
-        invalid: "FormSubmit returned an unreadable reply.",
-        blocked: "FormSubmit blocked the request.",
-        redirect: "FormSubmit redirected the request without confirming delivery.",
-        busy: "The email service is busy.",
-        unavailable: "The email service is unavailable.",
-        offline: "Couldn’t connect to the email service.",
-        configuration: "The destination needs to be checked.",
-        rejected: "The email service declined this submission."
-      }[result.delivery] || "Email delivery is unconfirmed.").replace("FormSubmit", mailService);
-      contactFeedback("Saved in Ritesh-Portfolio-Inbox on this computer. " + reason, "notice");
-      return;
-    }
-    const accepted = localPreview ? result?.delivery === "accepted" :
-      formspreeId ? result?.ok === true : result?.success === true || result?.success === "true";
-    if (!localPreview && /activat|confirm your email|verify your email/i.test(result?.message || "")) {
-      contactFeedback("Email delivery needs activation by the site owner. Your message is still here.", "notice");
-      return;
-    }
-    if (!response.ok || !accepted) {
-      contactFeedback(response.status === 429 ? "Too many attempts. Please wait before trying again." :
-        localPreview ? "The preview couldn’t confirm a save. Your text is still here. Check the local inbox before retrying." :
-        "The email service did not confirm your message. Your text is still here.", "error");
-      return;
-    }
-    contactForm.reset();
-    contactFeedback("Thank you. Your message was accepted for delivery.", "sent");
-  } catch {
-    contactFeedback(localPreview ? "The preview server didn’t respond. Your text is still here. Check the local inbox before retrying." :
-      "The email service didn’t respond. Your text is still here. Please try again later.", "error");
-  } finally {
-    clearTimeout(waiting);
-    clearTimeout(timeout);
-    fields.forEach(field => field.readOnly = false);
-    submitMessage.disabled = false;
-    buttonLabel.textContent = "Send message";
-  }
 });
 
 // The editor is available only when opening the file directly on your computer.
@@ -199,7 +80,9 @@ if (location.protocol === "file:") {
       value => { node.textContent = value; });
   });
   addField("Email", email.textContent, "email", value => {
-    email.href = "mailto:" + value;
+    document.querySelectorAll("#contact a[href^='mailto:']").forEach(link => {
+      link.href = "mailto:" + value;
+    });
     email.textContent = value;
   });
   const linkedIn = document.querySelector("#linkedin");
@@ -219,10 +102,11 @@ if (location.protocol === "file:") {
     exportedResume.removeAttribute("rel");
     exportedResume.querySelector("path").setAttribute("d", "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5");
     renderSkills();
-    page.querySelector("#message-form").replaceWith(initialForm.cloneNode(true));
     page.querySelector(".mail-stream").replaceChildren();
     page.querySelector(".cameo").replaceWith(initialCameo.cloneNode(true));
     page.querySelector("#activity-view").replaceChildren();
+    page.querySelector(".expo-gallery").classList.remove("moving");
+    page.querySelector(".expo-controls").hidden=true;
     page.querySelectorAll(".tags .tech").forEach(node=>node.remove());
     page.querySelector("#replay").hidden = true;
     page.querySelectorAll(".local").forEach(node => node.remove());
@@ -355,7 +239,7 @@ if ("IntersectionObserver" in window) {
       } else rise(entry.target);
     }
   },{threshold:0.05});
-  document.querySelectorAll(".section-head,.gallery,#activity-view,.skills,.academic-record,.certificate-entry,.bio,.showcase,.career-panel,.contact-intro,#message-form").forEach(el=>entering.observe(el));
+  document.querySelectorAll(".section-head,.gallery,#activity-view,.skills,.academic-record,.certificate-entry,.bio,.showcase,.career-panel,.contact-intro").forEach(el=>entering.observe(el));
 }
 
 const projects = [...document.querySelectorAll(".project")];
@@ -419,10 +303,15 @@ detail.addEventListener("click",event => {
   if (event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) detail.close();
 });
 
-// Certificate links open the original JPEG directly if dialogs aren't supported.
+// Each album uses the same viewer with its own navigation. Links still open the full image without JavaScript.
 const viewer=document.querySelector("#certificate-viewer");
 if (typeof viewer.showModal==="function") {
-  const entries=[...document.querySelectorAll(".certificate-entry")];
+  const caption=viewer.querySelector(".expo-caption");
+  const closeImage=viewer.querySelector("#certificate-close");
+  const previousImage=viewer.querySelector("#certificate-prev");
+  const nextImage=viewer.querySelector("#certificate-next");
+  let entries=[];
+  let albumTitle="";
   const stage=viewer.querySelector(".certificate-stage");
   const heading=viewer.querySelector("#certificate-heading");
   const zoom=viewer.querySelector("#certificate-zoom");
@@ -433,45 +322,161 @@ if (typeof viewer.showModal==="function") {
     zoom.textContent=enlarged ? "Fit image" : "Zoom in";
     stage.scrollTo({left:0,top:0,behavior:"instant"});
   }
-  function displayCertificate(i) {
+  function displayImage(i) {
     index=(i+entries.length)%entries.length;
     const image=entries[index].querySelector("img").cloneNode();
     image.loading="eager";
-    heading.textContent=entries[index].querySelector("h3").textContent;
+    const description=entries[index].querySelector("figcaption div");
+    heading.textContent=description ? albumTitle+" · "+(index+1)+" / "+entries.length : entries[index].querySelector("h3").textContent;
+    caption.hidden=!description;
+    if (description) caption.replaceChildren(description.cloneNode(true));
     stage.replaceChildren(image);
     setZoom(false);
     if (!viewer.open) viewer.showModal();
     rise(image,0,10);
   }
-  entries.forEach((entry,i)=>{
-    const link=entry.querySelector(".certificate-link");
-    link.setAttribute("aria-haspopup","dialog");
-    link.setAttribute("aria-controls",viewer.id);
-    link.addEventListener("click",event=>{
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      event.preventDefault();
-      link.focus({preventScroll:true});
-      displayCertificate(i);
+  function connectAlbum(selector,label,title="") {
+    const album=[...document.querySelectorAll(selector)];
+    album.forEach((entry,i)=>{
+      const link=entry.querySelector("a");
+      link.setAttribute("aria-haspopup","dialog");
+      link.setAttribute("aria-controls",viewer.id);
+      link.addEventListener("click",event=>{
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        link.focus({preventScroll:true});
+        entries=album;
+        albumTitle=title;
+        stage.setAttribute("aria-label",title ? title+" photo" : "Certificate image");
+        closeImage.setAttribute("aria-label","Close "+label);
+        previousImage.setAttribute("aria-label","Previous "+label);
+        nextImage.setAttribute("aria-label","Next "+label);
+        displayImage(i);
+      });
     });
-  });
-  viewer.querySelector("#certificate-close").onclick=()=>viewer.close();
-  viewer.querySelector("#certificate-prev").onclick=()=>displayCertificate(index-1);
-  viewer.querySelector("#certificate-next").onclick=()=>displayCertificate(index+1);
+  }
+  connectAlbum(".certificate-entry","certificate");
+  connectAlbum(".hack-photo","photo","Hackathon");
+  connectAlbum(".expo-photo","photo","AI Summit");
+  closeImage.onclick=()=>viewer.close();
+  previousImage.onclick=()=>displayImage(index-1);
+  nextImage.onclick=()=>displayImage(index+1);
   zoom.onclick=()=>setZoom(!stage.classList.contains("zoomed"));
   viewer.addEventListener("keydown",event=>{
     if(event.altKey || event.ctrlKey || event.metaKey || stage.classList.contains("zoomed")) return;
     if(event.key==="ArrowLeft" || event.key==="ArrowRight"){
       event.preventDefault();
-      displayCertificate(index+(event.key==="ArrowLeft"?-1:1));
+      displayImage(index+(event.key==="ArrowLeft"?-1:1));
     }
   });
   stage.addEventListener("click",event=>{if(event.target===stage) viewer.close();});
   viewer.addEventListener("close",()=>{
     stage.replaceChildren();
+    caption.hidden=true;
+    caption.replaceChildren();
     heading.textContent="";
     setZoom(false);
   });
 }
+
+// Use a common linear timeline, one frame apart. Each original wraps offscreen,
+// so there are no duplicate photos, links or captions for keyboard and screen reader users.
+function setupExpoStrip() {
+  const strip=document.querySelector(".expo-gallery");
+  const controls=document.querySelector(".expo-controls");
+  if (!strip.animate || !window.IntersectionObserver) return;
+  const frames=[...strip.children];
+  const toggle=controls.querySelector(".expo-toggle");
+  const interval=10000;
+  const duration=interval*frames.length;
+  let paused=reducedMotion.matches;
+  let visible=false;
+  let touch=null;
+  let stepAnimation=0;
+
+  const tracks=frames.map((frame,i)=>{
+    const track=frame.animate([
+      {transform:"translateX("+((frames.length-1)*100)+"%)"},
+      {transform:"translateX(-100%)"}
+    ],{duration,delay:(i+1)*interval-duration,iterations:Infinity,easing:"linear"});
+    track.pause();
+    track.currentTime=0;
+    return track;
+  });
+  strip.classList.add("moving");
+  controls.hidden=false;
+
+  function sync() {
+    const play=visible && !paused && !document.hidden && !viewer.open && !touch &&
+      !stepAnimation && !strip.querySelector("a:focus-visible");
+    for (const track of tracks) {
+      if (play) track.play();
+      else track.pause();
+    }
+  }
+  function setPaused(value) {
+    paused=value;
+    toggle.toggleAttribute("data-paused",paused);
+    toggle.setAttribute("aria-label",paused ? "Play gallery" : "Pause gallery");
+    toggle.querySelector("path").setAttribute("d",paused ? "M6 3 21 12 6 21Z" : "M7 5v14M17 5v14");
+    sync();
+  }
+  function seek(time) {
+    const position=((time%duration)+duration)%duration;
+    for (const track of tracks) track.currentTime=position;
+  }
+  function step(direction) {
+    cancelAnimationFrame(stepAnimation);
+    const start=tracks[0].currentTime;
+    const end=(Math.round(start/interval)+direction)*interval;
+    const began=performance.now();
+    function glideToFrame(now) {
+      const t=reducedMotion.matches ? 1 : Math.min(1,Math.max(0,(now-began)/420));
+      seek(start+(end-start)*(1-(1-t)**3));
+      if (t<1) stepAnimation=requestAnimationFrame(glideToFrame);
+      else {stepAnimation=0;sync();}
+    }
+    stepAnimation=requestAnimationFrame(glideToFrame);
+    sync();
+  }
+  controls.querySelector(".expo-back").onclick=()=>step(-1);
+  controls.querySelector(".expo-next").onclick=()=>step(1);
+  toggle.onclick=()=>setPaused(!paused);
+  strip.addEventListener("focusin",event=>{
+    if (!event.target.matches("a:focus-visible")) return;
+    cancelAnimationFrame(stepAnimation);
+    stepAnimation=0;
+    sync();
+    const frame=event.target.closest("figure");
+    const rect=frame.getBoundingClientRect();
+    const bounds=strip.getBoundingClientRect();
+    if(rect.left<bounds.left-1 || rect.right>bounds.right+1) seek(frames.indexOf(frame)*interval);
+  });
+  strip.addEventListener("focusout",()=>queueMicrotask(sync));
+  strip.addEventListener("touchstart",event=>{
+    touch=event.touches.length===1 ? event.touches[0] : null;
+    sync();
+  },{passive:true});
+  strip.addEventListener("touchend",event=>{
+    const origin=touch;
+    touch=null;
+    const end=event.changedTouches[0];
+    if(origin && Math.abs(end.clientX-origin.clientX)>Math.max(35,Math.abs(end.clientY-origin.clientY))) {
+      step(end.clientX<origin.clientX ? 1 : -1);
+    } else sync();
+  },{passive:true});
+  strip.addEventListener("touchcancel",()=>{touch=null;sync();});
+  reducedMotion.addEventListener("change",()=>setPaused(reducedMotion.matches));
+  document.addEventListener("visibilitychange",sync);
+  new MutationObserver(sync).observe(viewer,{attributes:true,attributeFilter:["open"]});
+  new IntersectionObserver(([entry])=>{
+    visible=entry.isIntersecting;
+    if (visible) frames.forEach(frame=>{frame.querySelector("img").loading="eager";});
+    sync();
+  }).observe(strip);
+  setPaused(paused);
+}
+setupExpoStrip();
 
 const technology = new Map([
   ["html","html"], ["css","css"], ["javascript","js"], ["react","react"],
