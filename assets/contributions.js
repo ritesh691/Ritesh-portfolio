@@ -1,6 +1,6 @@
 // Counts from the public github.com/ritesh691 calendar. Omitted dates have zero contributions.
 (() => {
-  const snapshot = {through:"2026-12-22", counts:{
+  const snapshot = {through:"2026-12-27", counts:{
     "2025-09-16": 1,
     "2026-03-17": 2,
     "2026-03-26": 2,
@@ -58,7 +58,13 @@
     "2026-12-12": 1,
     "2026-12-15": 1,
     "2026-12-17": 2,
-    "2026-12-21": 2
+    "2026-12-21": 2,
+    "2026-12-22": 3,
+    "2026-12-23": 2,
+    "2026-12-24": 3,
+    "2026-12-25": 3,
+    "2026-12-26": 5,
+    "2026-12-27": 4
   }};
   const joined = "2025-09-16";
   const day = 86400000;
@@ -69,9 +75,15 @@
   const view = document.getElementById("activity-view");
   view.innerHTML = `
     <div class="activity-bar">
-      <p class="activity-summary" role="status" aria-atomic="true"></p>
+      <div>
+        <p class="activity-summary" role="status" aria-atomic="true"></p>
+        <p class="activity-source"></p>
+      </div>
       <div class="activity-years" role="group" aria-label="Contribution period"></div>
-      <span class="scroll-hint" aria-hidden="true" hidden><svg viewBox="0 0 24 16"><path d="M2 8h20M7 3 2 8l5 5m10-10 5 5-5 5"/></svg>Scroll</span>
+      <div class="month-scroll" role="group" aria-label="Scroll calendar" hidden>
+        <button type="button" aria-label="Earlier months"><svg aria-hidden="true"><use href="#forward"/></svg></button>
+        <button type="button" aria-label="Later months"><svg aria-hidden="true"><use href="#forward"/></svg></button>
+      </div>
     </div>
     <p class="sr-only" id="calendar-help">Scroll horizontally for more months. Arrow keys move by day or week. Home and End move to the first and last date. Use the buttons below to visit active days.</p>
     <div class="calendar" role="group" aria-label="Daily contributions" aria-describedby="calendar-help">
@@ -83,13 +95,36 @@
         <output aria-live="polite"></output>
         <button type="button" aria-label="Next active day"><svg aria-hidden="true"><use href="#forward"/></svg></button>
       </div>
+      <button type="button" class="snake-toggle">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="snake-pause" stroke-width="3" d="M8 5v14m8-14v14"/>
+          <path class="snake-play" d="M6 4l13 8-13 8Z" fill="currentColor"/>
+        </svg>
+        <span>Play snake</span>
+      </button>
       <div class="scale" aria-hidden="true">Less <i></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i> More</div>
       <span class="sr-only">Brighter squares show more contributions.</span>
     </div>`;
   const years = view.querySelector(".activity-years");
   const calendar = view.querySelector(".calendar");
   const scroller = calendar.querySelector(".calendar-scroll");
-  const hint = view.querySelector(".scroll-hint");
+  const monthScroll=view.querySelector(".month-scroll");
+  const [earlier,later]=monthScroll.querySelectorAll("button");
+  function updateMonthScroll() {
+    const limit=scroller.scrollWidth-scroller.clientWidth;
+    monthScroll.hidden=limit<=1;
+    earlier.disabled=scroller.scrollLeft<=1;
+    later.disabled=scroller.scrollLeft>=limit-1;
+  }
+  function moveMonth(direction) {
+    const months=scroller.querySelectorAll(".month");
+    const start=months[0].getBoundingClientRect().left+scroller.scrollLeft;
+    const offsets=Array.from(months,m=>m.getBoundingClientRect().left-start);
+    const offset=direction<0 ? offsets.findLast(x=>x< -2) : offsets.find(x=>x>2);
+    scroller.scrollBy({left:offset ?? direction*scroller.clientWidth,behavior:reduceMotion.matches?"instant":"smooth"});
+  }
+  earlier.onclick=()=>moveMonth(-1);
+  later.onclick=()=>moveMonth(1);
   // Hide partial month names where they slide beneath the fixed weekday axis.
   const monthVisibility = new IntersectionObserver(entries=>{
     for (const entry of entries) {
@@ -102,15 +137,103 @@
   tip.hidden=true;
   calendar.append(tip);
   const summary = view.querySelector(".activity-summary");
+  const source = view.querySelector(".activity-source");
   const output = view.querySelector("output");
   const [previous, next] = view.querySelectorAll(".activity-inspector button");
   let history = snapshot;
-  let period = "All time";
+  let profile = {start:"2025-12-21",through:"2026-12-26",counts:snapshot.counts};
+  let period = "Last year";
+  let verified=false;
   let selected;
   let cells = [];
   let active = [];
   const label = cell => cell.getAttribute("aria-label");
   const level = count => count>=7 ? 4 : count>=4 ? 3 : count>=2 ? 2 : count;
+
+  // Trace visible weeks only. The snake is painted over the cells, never into the data.
+  const snakeButton=view.querySelector(".snake-toggle");
+  const reduceMotion=matchMedia("(prefers-reduced-motion: reduce)");
+  let running=!reduceMotion.matches, inView=false;
+  let route=[], trail=[], cursor=0, snakeTimer;
+
+  function snakePath() {
+    const bounds=scroller.getBoundingClientRect();
+    const weeks=new Map();
+    for(const cell of cells) {
+      const rect=cell.getBoundingClientRect();
+      if(rect.left<bounds.left+31 || rect.right>bounds.right+1) continue;
+      const col=Number(cell.style.gridColumnStart);
+      if(!weeks.has(col)) weeks.set(col,[]);
+      weeks.get(col)[Number(cell.style.gridRowStart)]=cell;
+    }
+    const path=[];
+    let row=5;
+    for(const [col,week] of weeks) {
+      const rows=week.map((_,i)=>i).filter(Boolean);
+      const first=rows[0], last=rows.at(-1);
+      row=Math.min(last,Math.max(first,row));
+      const target=rows.find(i=>week[i].dataset.level!=="0" && Math.abs(i-row)<=2)
+        ?? Math.round(5+2.7*Math.sin(col*.61));
+      const end=Math.min(last,Math.max(first,target));
+      path.push({cell:week[row],angle:0});
+      while(row!==end) {
+        const step=Math.sign(end-row);
+        row+=step;
+        path.push({cell:week[row],angle:step*90});
+      }
+    }
+    return path;
+  }
+  function clearSegment(cell) {
+    cell.classList.remove("snake","snake-head");
+    for(const name of ["--angle","--size","--strength"]) cell.style.removeProperty(name);
+  }
+  function tick() {
+    if (!route.length) route=snakePath();
+    const head=route[cursor++];
+    if (trail.length) trail[0].classList.remove("snake-head");
+    if (head) {
+      head.cell.classList.add("snake-head");
+      head.cell.style.setProperty("--angle",head.angle+"deg");
+      trail.unshift(head.cell);
+    }
+    if (trail.length>8 || (!head && trail.length)) clearSegment(trail.pop());
+    trail.forEach((cell,i)=>{
+      cell.classList.add("snake");
+      cell.style.setProperty("--size",1-i*.065);
+      cell.style.setProperty("--strength",1-i*.09);
+    });
+    if (!head && !trail.length) {
+      running=false;
+      syncSnake();
+    }
+  }
+  function syncSnake() {
+    clearInterval(snakeTimer);
+    snakeButton.toggleAttribute("data-playing",running);
+    snakeButton.querySelector("span").textContent=running ? "Pause snake" : cursor>route.length ? "Replay snake" : "Play snake";
+    if(running && inView && !document.hidden) snakeTimer=setInterval(tick,115);
+  }
+  function resetSnake() {
+    trail.forEach(clearSegment);
+    trail=[];
+    route=[];
+    cursor=0;
+    syncSnake();
+  }
+  snakeButton.onclick=()=>{
+    if (cursor>route.length) resetSnake();
+    running=!running;
+    syncSnake();
+  };
+  reduceMotion.addEventListener("change",()=>{
+    if (reduceMotion.matches) {running=false;resetSnake();}
+  });
+  document.addEventListener("visibilitychange",syncSnake);
+  new IntersectionObserver(([entry])=>{
+    inView=entry.intersectionRatio>=.5;
+    syncSnake();
+  },{threshold:.5}).observe(calendar);
 
   // Keep the chosen day clear of the sticky weekday labels.
   function reveal(cell) {
@@ -149,9 +272,11 @@
   function draw(keepDate=false) {
     const currentDate=keepDate && selected?.dataset.date;
     const refocus=calendar.contains(document.activeElement);
+    const rolling=period==="Last year";
     const all=period==="All time";
-    const end=Date.parse(all ? history.through : [history.through,period+"-12-31"].sort()[0]);
-    const start=Date.parse(all ? joined : period+"-01-01");
+    const end=Date.parse(rolling ? profile.through : all ? history.through : [history.through,period+"-12-31"].sort()[0]);
+    const start=Date.parse(rolling ? profile.start : all ? joined : period+"-01-01");
+    const counts=rolling ? profile.counts : history.counts;
     const firstMonth=new Date(start).getUTCMonth();
     const year=new Date(start).getUTCFullYear();
     const from=Date.UTC(year,firstMonth,1);
@@ -180,13 +305,17 @@
         const marker=document.createElement("span");
         marker.className="month";
         marker.ariaHidden="true";
-        marker.textContent=month.format(t)+((date.getUTCMonth()===0 || t===from) ? " ’"+String(date.getUTCFullYear()).slice(2) : "");
-        marker.style.gridArea="1 / "+week+" / 2 / -1";
+        const title=document.createElement("span");
+        title.textContent=month.format(t)+((date.getUTCMonth()===0 || t===from) ? " ’"+String(date.getUTCFullYear()).slice(2) : "");
+        marker.append(title);
+        const nextMonth=Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,1);
+        const stop=nextMonth===lastMonth ? -1 : Math.floor((nextMonth-sunday)/(day*7))+2;
+        marker.style.gridArea="1 / "+week+" / 2 / "+stop;
         band.append(marker);
       }
       if(t<start) continue;
       const key=iso(t);
-      const n=history.counts[key] || 0;
+      const n=counts[key] || 0;
       const cell=document.createElement("button");
       cell.type="button";
       cell.className="calendar-day";
@@ -204,8 +333,7 @@
     tip.hidden=true;
     monthVisibility.disconnect();
     scroller.replaceChildren(band);
-    for (const marker of band.querySelectorAll(".month")) monthVisibility.observe(marker);
-    hint.hidden=scroller.scrollWidth<=scroller.clientWidth;
+    for (const title of band.querySelectorAll(".month span")) monthVisibility.observe(title);
     if (!keepDate) scroller.scrollLeft=scroller.scrollWidth;
     const number=document.createElement("strong");
     number.textContent=total.toLocaleString("en-US");
@@ -213,12 +341,16 @@
     days.textContent=active.length+" active "+(active.length===1?"day":"days");
     summary.replaceChildren(number," "+plural(total)+" ",days);
     summary.setAttribute("aria-label",period+", "+total+" "+plural(total)+", "+days.textContent);
+    source.textContent=(verified ? "GitHub" : !rolling && history!==snapshot ? "Public feed" : "Saved")+
+      " · "+format.format(start)+" – "+format.format(end);
     for(const button of years.children) button.setAttribute("aria-pressed",String(button.textContent===period));
     select(cells.find(cell=>cell.dataset.date===currentDate) || active.at(-1) || cells.at(-1),refocus);
+    updateMonthScroll();
+    resetSnake();
   }
 
   function periods() {
-    const options=["All time"];
+    const options=["Last year","All time"];
     for(let y=Number(history.through.slice(0,4));y>=Number(joined.slice(0,4));y--) options.push(String(y));
     years.replaceChildren(...options.map(text=>{
       const button=document.createElement("button");
@@ -239,6 +371,8 @@
     }
   });
   scroller.addEventListener("scroll",()=>{
+    updateMonthScroll();
+    if (route.length) resetSnake();
     if (tip.hidden) return;
     const cell=document.activeElement;
     if (scroller.contains(cell) && cell.matches(".calendar-day")) {
@@ -270,21 +404,25 @@
   if ("ResizeObserver" in window) {
     new ResizeObserver(()=>{
       tip.hidden=true;
-      hint.hidden=scroller.scrollWidth<=scroller.clientWidth;
       if(selected) reveal(selected);
+      updateMonthScroll();
+      resetSnake();
     }).observe(scroller);
   }
 
   // The browser-readable mirror supplies daily counts. Never replace the local
   // history with a partial year, duplicate day, invalid date or inconsistent sum.
   function readFeed(feed) {
-    const through=iso(Date.now());
+    let through=iso(Date.now());
     const start=Date.UTC(Number(joined.slice(0,4)),0,1);
-    if (!Array.isArray(feed?.contributions) || !feed.total || through<snapshot.through) return;
+    if (!Array.isArray(feed?.contributions) || !feed.total) return;
+    const tomorrow=iso(Date.now()+day);
     const daily=new Map();
     for (const {date,count} of feed.contributions) {
       if (!Number.isSafeInteger(count) || count<0 || daily.has(date)) return;
       daily.set(date,count);
+      // A contributor's local date may already be tomorrow in UTC.
+      if (count && date===tomorrow) through=tomorrow;
     }
     const counts={};
     let sum=0;
@@ -305,25 +443,38 @@
     return {through,counts};
   }
 
-  async function refresh() {
-    if(!navigator.onLine) return;
+  async function load(url) {
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),8000);
     try {
-      const response=await fetch("https://github-contributions-api.jogruber.de/v4/ritesh691",{
+      const response=await fetch(url,{
         credentials:"omit",referrerPolicy:"no-referrer",signal:controller.signal
       });
-      if (!response.ok) return;
-      const updated=readFeed(await response.json());
-      if (!updated) return;
-      const sameYear=updated.through.slice(0,4)===history.through.slice(0,4);
-      if (updated.through===history.through && JSON.stringify(updated.counts)===JSON.stringify(history.counts)) return;
-      history=updated;
-      if(!sameYear) periods();
-      draw(true);
+      if (response.ok) return await response.json();
     } catch {
-      // The bundled calendar is already visible and works offline.
+      // Static hosting, a timeout or a network failure can leave this source unavailable.
     } finally {clearTimeout(timer);}
   }
+  async function refresh() {
+    if(!navigator.onLine || document.hidden) return;
+    const data=location.protocol!=="file:" && await load("./api/contributions");
+    const lastYear=history.through.slice(0,4);
+    if (data?.profile?.counts && data?.history?.counts) {
+      if (verified && JSON.stringify(data.profile)===JSON.stringify(profile) &&
+          JSON.stringify(data.history)===JSON.stringify(history)) return;
+      profile=data.profile;
+      history=data.history;
+      verified=true;
+    } else {
+      if (verified) return;
+      const mirror=readFeed(await load("https://github-contributions-api.jogruber.de/v4/ritesh691"));
+      if (!mirror) return;
+      history=mirror;
+    }
+    if (lastYear!==history.through.slice(0,4)) periods();
+    draw(true);
+  }
   refresh();
+  window.addEventListener("online",refresh);
+  setInterval(refresh,300000);
 })();
